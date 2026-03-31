@@ -1,4 +1,8 @@
-from checks import AgentCheck
+try:
+    from datadog_checks.base import AgentCheck
+except ImportError:
+    from checks import AgentCheck
+
 import requests
 import time
 import functools
@@ -6,11 +10,11 @@ import operator
 
 
 def filter_on(key, value, op, vector):
-    return filter(lambda k: op(k[key], value), vector)[0]
+    return list(filter(lambda k: op(k[key], value), vector))[0]
 
 
 def extractor(key, vector):
-    return map(lambda r: r[key], vector)
+    return list(map(lambda r: r[key], vector))
 
 
 def sub_select(key, value, op=operator.eq):
@@ -33,7 +37,7 @@ def fetch(document, *path):
 
 class AMPSCheck(AgentCheck):
     def add_count(self, stats_collection, prefix, property_name, type_func, tags):
-        if stats_collection.has_key(property_name):
+        if property_name in stats_collection:
             self.count("%s.%s" % (prefix, property_name), type_func(stats_collection[property_name]), tags=tags)
 
     def add_counts(self, stats_collection, prefix, property_type_pairs, tags):
@@ -62,7 +66,7 @@ class AMPSCheck(AgentCheck):
             self.gauge('amps.admin.response_time', time.time() - start_time)
 
             # Client load metrics
-            for client in fetch(document, "amps", "instance", "clients"):
+            for client in fetch(document, "amps", "instance", "clients") or []:
                 tags = instance_tags + ["client:%s" % client["client_name"]]
                 properties = [("bytes_in_per_sec", float),
                               ("bytes_out_per_sec", float),
@@ -99,7 +103,7 @@ class AMPSCheck(AgentCheck):
             self.count('amps.processing.denied_writes', fetch(document, "amps", "instance", "processors", sub_select("id", "all"), "denied_writes", int), tags=instance_tags)
 
             # SOW Metrics
-            for topic in fetch(document, "amps", "instance", "sow"):
+            for topic in fetch(document, "amps", "instance", "sow") or []:
                 tags = instance_tags + ["topic:%s" % topic["topic"]]
                 properties = [("valid_keys", int),
                               ("deletes_per_sec", int),
@@ -112,7 +116,7 @@ class AMPSCheck(AgentCheck):
                 self.add_counts(topic, 'amps.sow', properties, tags)
 
             # Queue Metrics
-            for topic in fetch(document, "amps", "instance", "queues"):
+            for topic in fetch(document, "amps", "instance", "queues") or []:
                 tags = instance_tags + ["queue:%s" % topic["topic"]]
                 properties = [("age_of_oldest_lease", float),
                               ("backlog", int),
@@ -125,7 +129,7 @@ class AMPSCheck(AgentCheck):
                 self.add_counts(topic, 'amps.queue', properties, tags)
 
             # View Metrics
-            for topic in fetch(document, "amps", "instance", "views"):
+            for topic in fetch(document, "amps", "instance", "views") or []:
                 tags = instance_tags + ["view:%s" % topic["topic"]]
                 properties = [("conflation_ratio", float),
                               ("queue_depth", int)]
@@ -136,15 +140,17 @@ class AMPSCheck(AgentCheck):
             processor_last_active = fetch(document, "amps", "instance", "processors", sub_select("id", "all"), "last_active", float)
             self.gauge('amps.processors.last_active', processor_last_active, tags=instance_tags)
 
+            self.service_check('amps.admin.check', AgentCheck.OK)
+
         except requests.exceptions.Timeout as e:
             # If there's a timeout
             msg = "Connection to AMPS admin timed out"
             self.service_check('amps.admin.check', AgentCheck.WARNING, message=msg)
-        except requests.exceptions.ConnectionError, e:
+        except requests.exceptions.ConnectionError as e:
             # AMPS instance is down
             msg = "Connection to AMPS transport refused. Service may not be running"
             self.service_check('amps.admin.check', AgentCheck.CRITICAL, message=msg)
-        except Exception, e:
+        except Exception as e:
             # AMPS instance is down?
             msg = "Connection to AMPS transport refused. Service may not be running"
             self.service_check('amps.admin.check', AgentCheck.CRITICAL, message=msg)

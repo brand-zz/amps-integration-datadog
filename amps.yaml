@@ -2,8 +2,4 @@ init_config:
 
 instances:
     - name:  monolith
-      admin: localhost:2345
-
-    - name:  sample
-      admin: localhost:8085
-
+      admin: localhost:2346
