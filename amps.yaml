@@ -6,4 +6,3 @@ instances:
 
     - name:  sample
       admin: localhost:8085
-
